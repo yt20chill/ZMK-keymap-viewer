@@ -130,390 +130,141 @@ struct KeyboardGridView: View {
     }
 }
 
-struct ContentView: View {
+// MARK: - Native Settings View
+
+struct SettingsView: View {
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var viewModel: KeymapViewModel
-    @State private var selectedLayerIndex: Int = 0
     @State private var pathText: String = ""
     @State private var isRecordingShortcut = false
     
     var body: some View {
-        VStack(spacing: 0) {
-            // Header with file info and layout
-            headerView
+        TabView {
+            generalTab
+                .tabItem {
+                    Label("General", systemImage: "gearshape")
+                }
             
-            Divider()
+            appearanceTab
+                .tabItem {
+                    Label("Appearance", systemImage: "macwindow")
+                }
             
-            ZStack {
-                if appState.isSettingsVisible {
-                    settingsView
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
-                } else if viewModel.keymap != nil {
-                    if appState.isHUDModeEnabled {
-                        hudActiveView
-                    } else {
-                        // All normal UI
-                        VStack(spacing: 0) {
-                            layerTabsView
-                            keymapVisualizationView
-                        }
-                    }
-                } else {
-                    emptyStateView
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: appState.isSettingsVisible)
-            
-            Divider()
-            
-            // Footer with update, HUD toggle and settings buttons
-            HStack(spacing: 12) {
-                if appState.isDownloadingUpdate {
-                    HStack(spacing: 6) {
-                        ProgressView()
-                            .scaleEffect(0.6)
-                        Text("Downloading...")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                } else if let newVersion = appState.updateAvailable {
-                    Button {
-                        appState.downloadUpdate()
-                    } label: {
-                        Label("Download v\(newVersion)", systemImage: "arrow.down.circle.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                } else if appState.isUpToDate {
-                    Label("Up to date", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundColor(.green)
-                } else {
-                    Button(action: { appState.checkForUpdates() }) {
-                        Label("Check for updates", systemImage: "arrow.clockwise")
-                            .foregroundColor(.primary)
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                    .disabled(appState.isCheckingUpdate)
+            exportTab
+                .tabItem {
+                    Label("Export", systemImage: "square.and.arrow.up")
                 }
                 
-                Text("v\(appVersion)")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                
-                Spacer()
-                
-                Button(action: { appState.toggleHUD() }) {
-                    Label("HUD Mode", systemImage: "window.shade.closed")
-                        .foregroundColor(appState.isHUDModeEnabled ? .accentColor : .primary)
+            updatesTab
+                .tabItem {
+                    Label("Updates", systemImage: "arrow.triangle.2.circlepath")
                 }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .help("Toggle HUD Mode (\(shortcutString))")
-                
-                Divider()
-                    .frame(height: 16)
-                
-                Button(action: { appState.isSettingsVisible.toggle() }) {
-                    Label("Settings", systemImage: "gearshape.fill")
-                        .foregroundColor(appState.isSettingsVisible ? .accentColor : .primary)
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .help("Settings")
-                
-                Divider()
-                    .frame(height: 16)
-
-                Button {
-                    NSApplication.shared.terminate(nil)
-                } label: {
-                    Label("Quit", systemImage: "xmark.circle")
-                        .foregroundColor(.primary)
-                }
-                .buttonStyle(.borderless)
-                .font(.caption)
-            }
-            .padding(10)
         }
-        .frame(minWidth: viewModel.keymap != nil ? calculateOptimalWidth(for: viewModel.keymap!.layout) : 700)
-        .frame(minHeight: appState.isHUDModeEnabled ? 240 : (viewModel.keymap != nil ? calculateOptimalHeight(for: viewModel.keymap!.layout) : 500))
-        .background(Color(NSColor.windowBackgroundColor))
+        .padding(20)
+        .frame(width: 500, height: 450)
         .onAppear {
-            print("[ContentView] onAppear triggered")
-            // Auto-load most recent keymap
             if let mostRecent = appState.recentKeymaps.first {
-                print("[ContentView] Loading most recent keymap: \(mostRecent)")
                 pathText = mostRecent
-                loadKeymap(from: mostRecent)
-            } else {
-                print("[ContentView] No recent keymaps found")
+            }
+            
+            // Configure the settings window to join all spaces and be frontmost
+            if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "settings" || $0.title == "Settings" }) {
+                window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+                window.level = .normal
             }
         }
     }
     
-    private func calculateScale(for layout: KeyboardLayout) -> CGFloat {
-        return 1.0 // No more scaling because the window adapts
-    }
-
-    private func calculateOptimalWidth(for layout: KeyboardLayout) -> CGFloat {
-        let maxKeysInRow = CGFloat(layout.keysPerRow.max() ?? 10)
-        let keyWidth: CGFloat = layout.keysPerRow.first.map { $0 > 10 ? 48 : 54 } ?? 54
-        let keySpacing: CGFloat = 3
-        let splitGap: CGFloat = layout.isSplit ? 30 : 0
-        let horizontalPadding: CGFloat = 40 // 20px on each side
-        
-        let totalWidth = (maxKeysInRow * keyWidth) + ((maxKeysInRow - 1) * keySpacing) + splitGap + horizontalPadding
-        return max(700, totalWidth)
-    }
-
-    private func calculateOptimalHeight(for layout: KeyboardLayout) -> CGFloat {
-        let rowCount = CGFloat(layout.rowCount)
-        let keyHeight: CGFloat = 44
-        let keySpacing: CGFloat = 3
-        let thumbExtra: CGFloat = layout.hasThumbCluster ? 20 : 0
-        
-        // Header (~100) + Tabs (~40) + Keyboard + Footer (~40)
-        let totalHeight = 100 + 40 + (rowCount * keyHeight) + ((rowCount - 1) * keySpacing) + thumbExtra + 60
-        return max(500, totalHeight)
-    }
+    // MARK: - Tabs
     
-    private var headerView: some View {
-        VStack(alignment: .leading, spacing: 4) { // Reduce internal spacing
-            HStack {
-                Text("Keymap File")
-                    .font(.subheadline.bold()) // A bit smaller to save space
-                
-                Spacer()
-                // Recent keymaps menu
-                if !appState.recentKeymaps.isEmpty {
-                    Menu {
-                        ForEach(appState.recentKeymaps, id: \.self) { path in
+    private var generalTab: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            GroupBox("Keymap File") {
+                VStack(spacing: 12) {
+                    HStack {
+                        TextField("Path to .keymap file", text: $pathText)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 12, design: .monospaced))
+                            .onSubmit {
+                                loadFromPathText()
+                            }
+                        
+                        Button {
+                            browseFile()
+                        } label: {
+                            Text("Browse...")
+                        }
+                        
+                        Button("Load") {
+                            loadFromPathText()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(pathText.isEmpty)
+                    }
+                    
+                    if let filePath = viewModel.currentFilePath {
+                        HStack {
                             Button {
-                                pathText = path
-                                loadKeymap(from: path)
+                                NSWorkspace.shared.open(URL(fileURLWithPath: filePath))
                             } label: {
-                                let filename = URL(fileURLWithPath: path).lastPathComponent
-                                let isSelected = path == viewModel.currentFilePath
-                                if isSelected {
-                                    Label(filename, systemImage: "checkmark")
-                                } else {
-                                    Text(filename)
-                                }
+                                Label("Open in Editor", systemImage: "pencil.and.outline")
+                            }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                            
+                            Spacer()
+                            
+                            if viewModel.isLoading {
+                                ProgressView()
+                                    .scaleEffect(0.5)
+                            } else if let error = viewModel.errorMessage {
+                                Text(error)
+                                    .foregroundColor(.red)
+                                    .font(.caption)
+                            } else {
+                                Text("Loaded successfully")
+                                    .foregroundColor(.green)
+                                    .font(.caption)
                             }
                         }
-                        
-                        Divider()
-                        
-                        Button(role: .destructive) {
-                            appState.clearRecentKeymaps()
-                        } label: {
-                            Label("Clear History", systemImage: "trash")
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "clock.arrow.circlepath")
-                            Text("Recent")
-                                .font(.caption)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color(NSColor.controlBackgroundColor))
-                        .cornerRadius(4)
                     }
-                    .menuStyle(.borderlessButton)
                 }
+                .padding(8)
             }
             
-            // Persistent path text field
-            HStack(spacing: 8) {
-                TextField("Path to .keymap file", text: $pathText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 12, design: .monospaced))
-                    .onSubmit {
-                        loadFromPathText()
+            if !appState.recentKeymaps.isEmpty {
+                GroupBox("Recent Keymaps") {
+                    List(appState.recentKeymaps, id: \.self) { path in
+                        HStack {
+                            Text(path)
+                                .font(.system(size: 11, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Button("Load") {
+                                pathText = path
+                                loadFromPathText()
+                            }
+                            .buttonStyle(.borderless)
+                        }
                     }
-                
-                Button {
-                    browseFile()
-                } label: {
-                    Text("Browse...")
-                }
-                .controlSize(.small)
-                
-                Button {
-                    loadFromPathText()
-                } label: {
-                    Label("Load", systemImage: "folder")
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(pathText.isEmpty)
-            }
-            
-            // Status row
-            HStack(spacing: 8) {
-                if let filePath = viewModel.currentFilePath {
-                    Button {
-                        NSWorkspace.shared.open(URL(fileURLWithPath: filePath))
-                    } label: {
-                        Label("Open in Editor", systemImage: "pencil.and.outline")
+                    .listStyle(.inset)
+                    .frame(height: 100)
+                    
+                    Button("Clear History") {
+                        appState.clearRecentKeymaps()
+                        pathText = ""
                     }
                     .buttonStyle(.borderless)
+                    .foregroundColor(.red)
                     .font(.caption)
-                }
-                
-                Spacer()
-                
-                if let keymap = viewModel.keymap {
-                    Text(keymap.layout.name)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color(NSColor.controlBackgroundColor))
-                        .cornerRadius(4)
+                    .padding(.top, 4)
                 }
             }
-        }
-        .padding()
-    }
-    
-    private var layerTabsView: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(spacing: 4) {
-                if let keymap = viewModel.keymap {
-                    let layers = Array(keymap.layers.enumerated())
-                    // Split into rows of max 6 layers each
-                    let maxPerRow = 6
-                    let rows = stride(from: 0, to: layers.count, by: maxPerRow).map { start in
-                        Array(layers[start..<min(start + maxPerRow, layers.count)])
-                    }
-                    ForEach(0..<rows.count, id: \.self) { rowIdx in
-                        HStack(spacing: 8) {
-                            ForEach(rows[rowIdx], id: \.1.id) { index, layer in
-                                Button(action: { selectedLayerIndex = index }) {
-                                    Text(layer.name)
-                                        .font(.system(size: 11, weight: selectedLayerIndex == index ? .semibold : .regular))
-                                        .lineLimit(1)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .fill(selectedLayerIndex == index ? Color.accentColor : Color.clear)
-                                        )
-                                        .foregroundColor(selectedLayerIndex == index ? .white : .primary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(.vertical, 8)
-        }
-        .frame(maxHeight: 120) // Limit height, scroll if more layers
-        .frame(maxWidth: .infinity)
-        .background(Color(NSColor.controlBackgroundColor))
-    }
-    
-    private var keymapVisualizationView: some View {
-        Group {
-            if let keymap = viewModel.keymap,
-               selectedLayerIndex < keymap.layers.count {
-                let layer = keymap.layers[selectedLayerIndex]
-                let layout = keymap.layout
-                
-                KeyboardGridView(
-                    layer: layer,
-                    layout: layout
-                )
-                .padding(20)
-            }
-        }
-    }
-    
-    private var emptyStateView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "keyboard")
-                .font(.system(size: 48))
-                .foregroundColor(.secondary)
             
-            Text("No keymap loaded")
-                .font(.headline)
-                .foregroundColor(.secondary)
-            
-            Text("Paste a path above and press Load")
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    
-    private func loadFromPathText() {
-        let path = pathText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty else { return }
-        guard path.hasSuffix(".keymap") else { return }
-        guard FileManager.default.fileExists(atPath: path) else { return }
-        loadKeymap(from: path)
-        // Keep menu bar window active after loading
-        DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-
-    private func browseFile() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.message = "Select a .keymap file"
-        
-        // UTType(filenameExtension:) returns an optional. We can safely compactMap it into the array.
-        panel.allowedContentTypes = [UTType(filenameExtension: "keymap")].compactMap { $0 }
-        
-        guard panel.runModal() == .OK, let url = panel.url else {
-            // Keep menu bar window active even if they click "Cancel"
-            DispatchQueue.main.async {
-                NSApp.activate(ignoringOtherApps: true)
-            }
-            return
-        }
-        
-        pathText = url.path
-        loadFromPathText()
-        
-        // Keep menu bar window active after loading
-        DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-
-    // MARK: - Subviews
-
-    private var settingsView: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text("Settings")
-                    .font(.headline.bold())
-                Spacer()
-                Button(action: { appState.isSettingsVisible = false }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.top, 5)
-            .padding(.bottom, 2)
-            
-            VStack(alignment: .leading, spacing: 15) {
-                // Global Shortcut Section
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("Global Shortcut", systemImage: "keyboard")
-                        .font(.caption.bold())
+            GroupBox("Global Shortcut") {
+                HStack(spacing: 16) {
+                    Text("Toggle HUD:")
                     
                     HStack {
                         Text(shortcutString)
@@ -548,115 +299,171 @@ struct ContentView: View {
                             .opacity(0)
                         }
                     }
-                    Text("This shortcut toggles the HUD visibility from anywhere.")
-                        .font(.system(size: 9))
-                        .foregroundColor(.secondary)
-                }
-                
-                Divider()
-                
-                // HUD Appearance
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("HUD Appearance", systemImage: "eye")
-                        .font(.caption.bold())
                     
-                    HStack(spacing: 15) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text("Opacity")
-                                    .font(.caption2)
-                                Spacer()
-                                Text("\(Int(appState.hudOpacity * 100))%")
-                                    .font(.caption2.monospacedDigit())
-                            }
-                            Slider(value: $appState.hudOpacity, in: 0.1...1.0)
-                                .controlSize(.small)
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text("Auto-hide")
-                                    .font(.caption2)
-                                Spacer()
-                                Text(appState.hudTimeout == 0 ? "Off" : String(format: "%.1fs", appState.hudTimeout))
-                                    .font(.caption2.monospacedDigit())
-                            }
-                            Slider(value: $appState.hudTimeout, in: 0...10, step: 0.5)
-                                .controlSize(.small)
-                        }
+                    Spacer()
+                }
+                .padding(8)
+            }
+            
+            Spacer()
+        }
+    }
+    
+    private var appearanceTab: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            GroupBox("HUD Style") {
+                VStack(alignment: .leading, spacing: 16) {
+                    Toggle("Use Glass Material Background", isOn: $appState.hudUseMaterial)
+                    
+                    VStack(alignment: .leading) {
+                        Text("Opacity: \(Int(appState.hudOpacity * 100))%")
+                        Slider(value: $appState.hudOpacity, in: 0.1...1.0)
                     }
-                    
-                    Toggle("Use Background Blur (Material)", isOn: $appState.hudUseMaterial)
-                        .font(.caption2)
                 }
-                
-                Divider()
-                
-                // PDF Export Section
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("PDF Export", systemImage: "doc.fill")
-                        .font(.caption.bold())
+                .padding(8)
+            }
+            
+            GroupBox("Auto-Hide Behavior") {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Hide HUD after inactivity:")
                     
                     HStack {
-                        Text("Save to:")
-                            .font(.caption2)
-                        
-                        Picker("", selection: $appState.exportDirectory) {
-                            Text("Desktop").tag("Desktop")
-                            Text("Documents").tag("Documents")
-                            Text("Downloads").tag("Downloads")
-                        }
-                        .pickerStyle(.menu)
-                        .frame(width: 120)
-                        
-                        Spacer()
-                        
-                        if let keymap = viewModel.keymap {
-                            Button {
-                                PDFExporter.export(keymap: keymap, to: appState.exportDirectory, showRawBindings: true)
-                            } label: {
-                                Label("Export PDF", systemImage: "arrow.down.doc")
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                        }
+                        Slider(value: $appState.hudTimeout, in: 0...10, step: 0.5)
+                        Text(appState.hudTimeout == 0 ? "Never" : String(format: "%.1f s", appState.hudTimeout))
+                            .frame(width: 50, alignment: .trailing)
                     }
+                    
+                    Text("When set to > 0, the HUD will automatically fade out when not interacting with it.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(8)
+            }
+            
+            Spacer()
+        }
+    }
+    
+    private var exportTab: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            GroupBox("PDF Export") {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Export your current keymap as a printable PDF reference sheet.")
+                        .foregroundColor(.secondary)
+                    
+                    Picker("Save to:", selection: $appState.exportDirectory) {
+                        Text("Desktop").tag("Desktop")
+                        Text("Documents").tag("Documents")
+                        Text("Downloads").tag("Downloads")
+                    }
+                    .pickerStyle(.radioGroup)
+                    
+                    Button {
+                        if let keymap = viewModel.keymap {
+                            PDFExporter.export(keymap: keymap, to: appState.exportDirectory, showRawBindings: true)
+                        }
+                    } label: {
+                        Label("Export PDF", systemImage: "doc.text")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(viewModel.keymap == nil)
                     
                     if viewModel.keymap == nil {
                         Text("Load a keymap first to export")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
+                            .font(.caption)
+                            .foregroundColor(.orange)
                     }
                 }
+                .padding(8)
             }
+            
             Spacer()
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(Color(NSColor.windowBackgroundColor))
     }
-
-    private var hudActiveView: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "window.shade.closed")
-                .font(.system(size: 40))
+    
+    private var updatesTab: some View {
+        VStack(alignment: .center, spacing: 20) {
+            Spacer()
+            
+            Image(systemName: "keyboard")
+                .font(.system(size: 60))
                 .foregroundColor(.accentColor)
-            Text("HUD Mode Active")
-                .font(.headline)
-            Text("Press \(shortcutString) to toggle")
-                .font(.subheadline)
+            
+            Text("ZMK Keymap Viewer")
+                .font(.title2)
+                .fontWeight(.bold)
+            
+            Text("Version \(appVersion)")
                 .foregroundColor(.secondary)
             
-            Button {
-                appState.disableHUD()
-            } label: {
-                Label("Disable HUD Mode", systemImage: "eye.slash")
+            Divider()
+                .padding(.horizontal, 40)
+            
+            if appState.isDownloadingUpdate {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Downloading update...")
+                        .foregroundColor(.secondary)
+                }
+            } else if let newVersion = appState.updateAvailable {
+                VStack(spacing: 12) {
+                    Text("Version \(newVersion) is available!")
+                        .fontWeight(.medium)
+                        .foregroundColor(.green)
+                    
+                    Button("Install Update") {
+                        appState.downloadUpdate()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            } else if appState.isUpToDate {
+                VStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                        .font(.title)
+                    Text("You're up to date")
+                        .fontWeight(.medium)
+                }
+            } else {
+                Button("Check for Updates") {
+                    appState.checkForUpdates()
+                }
+                .disabled(appState.isCheckingUpdate)
             }
-            .buttonStyle(.bordered)
-            .padding(.top, 10)
+            
+            Spacer()
         }
     }
+    
+    // MARK: - Actions
+    
+    private func loadFromPathText() {
+        let path = pathText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty else { return }
+        guard path.hasSuffix(".keymap") else { return }
+        guard FileManager.default.fileExists(atPath: path) else { return }
+        viewModel.loadKeymap(from: path)
+        appState.addRecentKeymap(path)
+        appState.toggleHUD() // Ensure HUD is visible
+    }
 
+    private func browseFile() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.message = "Select a .keymap file"
+        
+        panel.allowedContentTypes = [UTType(filenameExtension: "keymap")].compactMap { $0 }
+        
+        guard panel.runModal() == .OK, let url = panel.url else {
+            return
+        }
+        
+        pathText = url.path
+        loadFromPathText()
+    }
+    
     private var shortcutString: String {
         // Simple mapping of common Carbon modifiers
         var items: [String] = []
@@ -734,20 +541,7 @@ struct ContentView: View {
             return "#\(keyCode)"
         }
     }
-    
-    private func loadKeymap(from path: String) {
-        pathText = path
-        viewModel.loadKeymap(from: path)
-        appState.addRecentKeymap(path)
-        selectedLayerIndex = 0
-        // Keep menu bar window active
-        DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
 }
-
-
 
 // MARK: - Key View with Tooltip
 
@@ -938,13 +732,5 @@ class ShortcutRecordingView: NSView {
             return
         }
         onRecord?(event.keyCode, event.modifierFlags)
-    }
-}
-
-// MARK: - Preview
-
-struct ContentView_Previews: PreviewProvider {
-    static var previews: some View {
-        ContentView()
     }
 }

@@ -29,8 +29,12 @@ let package = Package(
         ),
         .testTarget(
             name: "ZMKKeymapViewerTests",
-            dependencies: ["ZMKKeymapViewerApp"],
-            path: "Tests"
+            path: "Tests",
+            exclude: [],
+            sources: ["."],
+            swiftSettings: [
+                .unsafeFlags(["-I", ".", "-F", "."])
+            ]
         )
     ]
 )

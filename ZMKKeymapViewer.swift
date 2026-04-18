@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Combine
 
 let appVersion = "1.4.0"
 let githubRepo = "Intersebbtor/ZMK-keymap-viewer"
@@ -20,17 +21,59 @@ struct ZMKKeymapViewerApp: App {
     
     var body: some Scene {
         MenuBarExtra {
-            ContentView()
+            SettingsLink()
                 .environmentObject(appState)
-                .environmentObject(keymapViewModel)
-                .onAppear {
-                    appState.keymapViewModel = keymapViewModel
-                    appState.setupHUDPanel(with: keymapViewModel)
-                }
+            
+            Button("Toggle HUD") {
+                appState.toggleHUD()
+            }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            
+            Divider()
+            
+            Button("Quit ZMK Keymap Viewer") {
+                NSApplication.shared.terminate(nil)
+            }
+            .keyboardShortcut("q", modifiers: .command)
         } label: {
             Image(systemName: "keyboard")
+                .onAppear {
+                    appState.appDidStart(with: keymapViewModel)
+                }
         }
-        .menuBarExtraStyle(.window)
+        .menuBarExtraStyle(.menu)
+        
+        Window("Settings", id: "settings") {
+            SettingsView()
+                .environmentObject(appState)
+                .environmentObject(keymapViewModel)
+        }
+        .windowResizability(.contentSize)
+    }
+}
+
+// Helper view to handle the settings opening logic
+struct SettingsLink: View {
+    @Environment(\.openWindow) var openWindow
+    @EnvironmentObject var appState: AppState
+    
+    var body: some View {
+        Button("Settings...") {
+            appState.showSettings()
+        }
+        .keyboardShortcut(",", modifiers: .command)
+        .onReceive(appState.showSettingsTrigger) { _ in
+            // Activate the app and open the window without changing policy
+            NSApp.activate(ignoringOtherApps: true)
+            openWindow(id: "settings")
+            
+            // Explicitly bring the settings window to front after a short delay
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                for window in NSApp.windows where window.identifier?.rawValue == "settings" || window.title == "Settings" {
+                    window.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
     }
 }
 
@@ -42,6 +85,8 @@ class AppState: ObservableObject {
     @Published var updateAvailable: String? = nil
     @Published var isCheckingUpdate = false
     @Published var isUpToDate = false
+    
+    let showSettingsTrigger = PassthroughSubject<Void, Never>()
     
     // HUD Settings
     @AppStorage("isHUDModeEnabled") var isHUDModeEnabled = false
@@ -78,9 +123,25 @@ class AppState: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             self?.checkForUpdates()
         }
+    }
+    
+    func showSettings() {
+        showSettingsTrigger.send()
+    }
+
+    func appDidStart(with viewModel: KeymapViewModel) {
+        self.keymapViewModel = viewModel
+        self.setupHUDPanel(with: viewModel)
         
-        // Deferred initialization of the HUD to avoid blocking startup
-        // The keymapViewModel will be assigned from ZMKKeymapViewerApp
+        // Auto-load logic
+        if let mostRecent = self.recentKeymaps.first {
+            print("[App] Found recent keymap, loading and showing HUD")
+            viewModel.loadKeymap(from: mostRecent)
+            self.toggleHUD() // Will show because it was off
+        } else {
+            print("[App] No recent keymaps, opening Settings")
+            self.showSettings()
+        }
     }
     
     func setupGlobalShortcut() {

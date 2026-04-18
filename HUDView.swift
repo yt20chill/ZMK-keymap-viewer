@@ -81,6 +81,30 @@ struct HUDView: View {
                 .rotationEffect(.degrees(-45))
                 .padding(6)
         }
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 8) {
+                Button {
+                    appState.showSettings()
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(12)
+            // Only show when active or always slightly visible
+            .opacity(appState.isHUDInactive ? 0 : 0.6)
+        }
         .background(
             ZStack {
                 if appState.hudUseMaterial {

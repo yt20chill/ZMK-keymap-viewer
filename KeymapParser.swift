@@ -695,8 +695,6 @@ class KeymapParser {
             let rightMiddlePos = bindingPositions[middleIndex]
             
             // Find where the left binding ends (next & or end of content before next &)
-            let leftBindingEnd = rightMiddlePos // The gap is from after left binding to start of right binding
-            
             // Extract the substring between these two bindings
             let startIdx = line.index(line.startIndex, offsetBy: leftMiddlePos)
             let endIdx = line.index(line.startIndex, offsetBy: rightMiddlePos)
@@ -704,9 +702,7 @@ class KeymapParser {
             
             // Count trailing spaces in this segment (after the binding text)
             // The binding is like "&kp X" - we want the spaces after the X
-            if let lastSpace = segment.lastIndex(of: " ") {
-                let spacesAtEnd = segment.suffix(from: lastSpace).filter { $0 == " " || $0 == "\t" }.count
-                
+            if segment.lastIndex(of: " ") != nil {
                 // Also calculate average gap between other bindings for comparison
                 var otherGaps: [Int] = []
                 for i in 1..<bindingPositions.count {
